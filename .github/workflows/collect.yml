@@ -27,7 +27,7 @@ jobs:
           python3 - <<'PY'
           import hashlib,pathlib,zipfile
           source=pathlib.Path('collector.zip')
-          assert hashlib.sha256(source.read_bytes()).hexdigest()=='002912fc2f848b692a91bd6fa5f7869fea6d6788cc41b2dc7863353b465e81a2', 'Collector differs from reviewed code'
+          assert hashlib.sha256(source.read_bytes()).hexdigest()=='a2fbcd1bbf5ca7200c8913499dfe0c655bc5778de2420e999818ecaebbd1e80c', 'Collector differs from reviewed code'
           with zipfile.ZipFile(source) as archive:
               assert len(archive.infolist())<=10
               for item in archive.infolist():
