@@ -2,6 +2,11 @@ name: Automatic retailer fuel history
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - collector.zip
+      - .github/workflows/collect.yml
   schedule:
     - cron: '17 */6 * * *'
 
