@@ -45,13 +45,46 @@ jobs:
       - name: Verify station, grade, timezone and missing-history safeguards
         working-directory: .collector
         run: ../.runtime/bin/python -m unittest -v test_collect
-      - name: Collect automatic public retailer observations
-        run: .runtime/bin/python .collector/collect.py --state retailer-history.json --output fuel-history.json
-      - name: Publish price data only
+      - name: Refresh and publish each group of public retailer prices
+        shell: bash
         run: |
+          set -euo pipefail
           git config user.name 'TravIR data collector'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -- retailer-history.json fuel-history.json fuel-history-regions collection-status.json
-          if git diff --cached --quiet; then exit 0; fi
-          git commit -m 'Update automatic retailer observations'
-          git push origin HEAD:main
+          status_file="$RUNNER_TEMP/travir-collection-status.json"
+          published=false
+
+          refresh() {
+            local providers="$1" limit="$2"
+            if ! timeout "$limit" .runtime/bin/python .collector/collect.py --state retailer-history.json --output fuel-history.json --providers "$providers"; then
+              echo "::warning::Collection did not finish for $providers"
+              return 0
+            fi
+
+            python3 - "$status_file" <<'PY'
+          import json, pathlib, sys
+          status = pathlib.Path("collection-status.json")
+          previous = pathlib.Path(sys.argv[1])
+          report = json.loads(status.read_text())
+          if previous.exists():
+              earlier = json.loads(previous.read_text())
+              report["started_at"] = earlier["started_at"]
+              report["providers"] = earlier["providers"] | report["providers"]
+          text = json.dumps(report, sort_keys=True, separators=(",", ":"))
+          status.write_text(text)
+          previous.write_text(text)
+          PY
+
+            git add -- retailer-history.json fuel-history.json fuel-history-regions collection-status.json
+            if ! git diff --cached --quiet; then
+              git commit -m "Update automatic retailer observations"
+              git push origin HEAD:main
+            fi
+            published=true
+          }
+
+          # Save the requested chains before the optional providers can delay publication.
+          refresh kwiktrip 8m
+          refresh circlek 27m
+          refresh clubs,sappbros,marathon,pilot 12m
+          [[ "$published" == true ]]
