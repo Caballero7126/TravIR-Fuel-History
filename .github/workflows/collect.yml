@@ -8,7 +8,9 @@ on:
       - collector.zip
       - .github/workflows/collect.yml
   schedule:
-    - cron: '17 */6 * * *'
+    # Scheduled starts can slip past the app's 12-hour cutoff. Check more
+    # often, but don't repeat retailer requests while coverage is fresh.
+    - cron: '37 */2 * * *'
 
 permissions:
   contents: write
@@ -27,7 +29,28 @@ jobs:
     steps:
       - name: Check out public observations
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check the last successful retailer collection
+        id: freshness
+        run: |
+          python3 - <<'PY'
+          import datetime as dt, json, os, pathlib
+          fresh = False
+          if os.environ["GITHUB_EVENT_NAME"] == "schedule":
+              try:
+                  report = json.loads(pathlib.Path("collection-status.json").read_text())
+                  start = dt.datetime.fromisoformat(report["started_at"])
+                  age = (dt.datetime.now(dt.timezone.utc) - start).total_seconds()
+                  providers = report["providers"]
+                  fresh = (0 <= age < 4.5 * 3600 and
+                           all(providers.get(name, {}).get("ok") for name in ("kwiktrip","circlek","marathon")))
+              except (OSError, ValueError, TypeError, KeyError, AttributeError):
+                  pass
+          print("Recent successful observations available." if fresh else "Refreshing retailer observations.")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print("refresh=" + ("false" if fresh else "true"), file=out)
+          PY
       - name: Verify collector source
+        if: steps.freshness.outputs.refresh == 'true'
         run: |
           python3 - <<'PY'
           import hashlib,pathlib,zipfile
@@ -43,9 +66,11 @@ jobs:
           python3 -m venv .runtime
           .runtime/bin/pip install --disable-pip-version-check --no-input -r .collector/requirements.txt
       - name: Verify station, grade, timezone and missing-history safeguards
+        if: steps.freshness.outputs.refresh == 'true'
         working-directory: .collector
         run: ../.runtime/bin/python -m unittest -v test_collect
       - name: Refresh and publish each group of public retailer prices
+        if: steps.freshness.outputs.refresh == 'true'
         shell: bash
         run: |
           set -euo pipefail
