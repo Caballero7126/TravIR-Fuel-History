@@ -35,7 +35,7 @@ jobs:
           python3 - <<'PY'
           import datetime as dt, json, os, pathlib
           fresh = False
-          if os.environ["GITHUB_EVENT_NAME"] == "schedule":
+          if os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch":
               try:
                   report = json.loads(pathlib.Path("collection-status.json").read_text())
                   start = dt.datetime.fromisoformat(report["started_at"])
@@ -50,12 +50,12 @@ jobs:
               print("refresh=" + ("false" if fresh else "true"), file=out)
           PY
       - name: Verify collector source
-        if: steps.freshness.outputs.refresh == 'true'
+        if: steps.freshness.outputs.refresh == 'true' || github.event_name == 'push'
         run: |
           python3 - <<'PY'
           import hashlib,pathlib,zipfile
           source=pathlib.Path('collector.zip')
-          assert hashlib.sha256(source.read_bytes()).hexdigest()=='a2fbcd1bbf5ca7200c8913499dfe0c655bc5778de2420e999818ecaebbd1e80c', 'Collector differs from reviewed code'
+          assert hashlib.sha256(source.read_bytes()).hexdigest()=='61419737631ace0ce4cb9d6de5564eca017f519a304a2e2dbb6ca8b53c739561', 'Collector differs from reviewed code'
           with zipfile.ZipFile(source) as archive:
               assert len(archive.infolist())<=10
               for item in archive.infolist():
@@ -66,7 +66,7 @@ jobs:
           python3 -m venv .runtime
           .runtime/bin/pip install --disable-pip-version-check --no-input -r .collector/requirements.txt
       - name: Verify station, grade, timezone and missing-history safeguards
-        if: steps.freshness.outputs.refresh == 'true'
+        if: steps.freshness.outputs.refresh == 'true' || github.event_name == 'push'
         working-directory: .collector
         run: ../.runtime/bin/python -m unittest -v test_collect
       - name: Refresh and publish each group of public retailer prices
@@ -111,5 +111,8 @@ jobs:
           # Save the requested chains before the optional providers can delay publication.
           refresh kwiktrip 8m
           refresh circlek 27m
-          refresh clubs,sappbros,marathon,pilot 12m
+          refresh clubs,sappbros,marathon 12m
+          # A paced request per Pilot location can take longer than 12 minutes.
+          # Publish the other providers before this optional pass.
+          refresh pilot 28m
           [[ "$published" == true ]]
