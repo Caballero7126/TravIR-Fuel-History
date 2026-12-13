@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - collector.zip
+      - build_place_hours.py
       - .github/workflows/collect.yml
   schedule:
     # Scheduled starts can slip past the app's 12-hour cutoff. Check more
@@ -25,7 +26,7 @@ jobs:
     # does not run in TravIR's private app repository or access Apple/Google keys.
     if: github.event.repository.private == false && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 55
     steps:
       - name: Check out public observations
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -116,3 +117,16 @@ jobs:
           # Publish the other providers before this optional pass.
           refresh pilot 28m
           [[ "$published" == true ]]
+      - name: Cache latest public U.S. store schedules for the in-app card
+        if: steps.freshness.outputs.refresh == 'true' || github.event_name != 'schedule'
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 14m python3 -u build_place_hours.py
+          git add -- place-hours
+          if ! git diff --cached --quiet; then
+            git config user.name 'TravIR data collector'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -q -m "Refresh public business schedules from All The Places"
+            git push origin HEAD:main
+          fi
