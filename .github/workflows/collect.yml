@@ -11,7 +11,8 @@ on:
   schedule:
     # Scheduled starts can slip past the app's 12-hour cutoff. Check more
     # often, but don't repeat retailer requests while coverage is fresh.
-    - cron: '37 */2 * * *'
+    - cron: '17 1-23/2 * * *'
+    - cron: '47 0-22/2 * * *'
 
 permissions:
   contents: write
@@ -26,7 +27,7 @@ jobs:
     # does not run in TravIR's private app repository or access Apple/Google keys.
     if: github.event.repository.private == false && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 85
     steps:
       - name: Check out public observations
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -56,7 +57,7 @@ jobs:
           python3 - <<'PY'
           import hashlib,pathlib,zipfile
           source=pathlib.Path('collector.zip')
-          assert hashlib.sha256(source.read_bytes()).hexdigest()=='61419737631ace0ce4cb9d6de5564eca017f519a304a2e2dbb6ca8b53c739561', 'Collector differs from reviewed code'
+          assert hashlib.sha256(source.read_bytes()).hexdigest()=='f08611ad1656178065e2c82451199360660a019ec02658f1649dc40c8b575440', 'Collector differs from reviewed code'
           with zipfile.ZipFile(source) as archive:
               assert len(archive.infolist())<=10
               for item in archive.infolist():
@@ -71,7 +72,7 @@ jobs:
         working-directory: .collector
         run: ../.runtime/bin/python -m unittest -v test_collect
       - name: Refresh and publish each group of public retailer prices
-        if: steps.freshness.outputs.refresh == 'true'
+        if: steps.freshness.outputs.refresh == 'true' || github.event_name == 'push'
         shell: bash
         run: |
           set -euo pipefail
@@ -109,13 +110,16 @@ jobs:
             published=true
           }
 
-          # Save the requested chains before the optional providers can delay publication.
-          refresh kwiktrip 8m
-          refresh circlek 27m
-          refresh clubs,sappbros,marathon 12m
-          # A paced request per Pilot location can take longer than 12 minutes.
-          # Publish the other providers before this optional pass.
-          refresh pilot 28m
+          if [[ "${{ steps.freshness.outputs.refresh }}" == "true" ]]; then
+            refresh kwiktrip 8m
+            refresh circlek 27m
+            refresh clubs,sappbros,marathon 12m
+            refresh pilot 28m
+          else
+            # A collector update need not poll recently verified sources again.
+            cp collection-status.json "$status_file"
+          fi
+          refresh directories 32m
           [[ "$published" == true ]]
       - name: Cache latest public U.S. store schedules for the in-app card
         if: steps.freshness.outputs.refresh == 'true' || github.event_name != 'schedule'
@@ -130,3 +134,4 @@ jobs:
             git commit -q -m "Refresh public business schedules from All The Places"
             git push origin HEAD:main
           fi
+
